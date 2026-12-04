@@ -1,7 +1,5 @@
 import { Link } from "react-router-dom"
 
-import instituteLogo from "@/assets/ITSL_1.png"
-import counselling from "@/assets/beneficiosterapia.png"
 import { buttonVariants } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 
@@ -26,7 +24,7 @@ export function HomePage() {
       <header className="grid gap-6 rounded-2xl bg-[#eef5f6] p-5 text-[#17343f] sm:gap-8 sm:p-8 md:grid-cols-2 md:items-center lg:p-10">
         <div className="space-y-5">
           <img
-            src={instituteLogo}
+            src={`${import.meta.env.BASE_URL}images/ITSL_1.png`}
             alt="Instituto Tecnológico Superior de Libres"
             width={633}
             height={257}
@@ -57,7 +55,7 @@ export function HomePage() {
           </div>
         </div>
         <img
-          src={counselling}
+          src={`${import.meta.env.BASE_URL}images/beneficiosterapia.png`}
           alt=""
           width={626}
           height={417}

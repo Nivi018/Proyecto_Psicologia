@@ -28,6 +28,11 @@ test('portal en móvil: navegación por teclado y contacto de demostración', as
   await expect(page.getByRole('heading', { level: 1, name: 'Departamento de Psicología' })).toBeVisible();
   const images = page.locator('img');
   await expect(images.first()).toBeVisible();
+  const logo = page.getByRole('banner').locator('img');
+  await expect(logo).toHaveAttribute('src', '/images/ITSL_1.png');
+  const logoResponse = await page.request.get('/images/ITSL_1.png');
+  expect(logoResponse.ok()).toBe(true);
+  expect(logoResponse.headers()['content-type']).toMatch(/^image\/png\b/);
   for (const image of await images.all()) {
     await expect(image).not.toHaveJSProperty('naturalWidth', 0);
   }

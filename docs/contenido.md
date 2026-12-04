@@ -1,6 +1,6 @@
 # Contenido del portal pendiente de validación
 
-El portal conserva el nombre del Instituto Tecnológico Superior de Libres y del Departamento de Psicología, además de recursos locales del legado (`src/assets/ITSL_1.png` y `src/assets/beneficiosterapia.png`). La fotografía de inicio es ilustrativa. No se presentan como vigentes los datos operativos o clínicos de las páginas anteriores.
+El portal conserva el nombre del Instituto Tecnológico Superior de Libres y del Departamento de Psicología, además de recursos locales del legado (`public/images/ITSL_1.png` y `public/images/beneficiosterapia.png`). La fotografía de inicio es ilustrativa. No se presentan como vigentes los datos operativos o clínicos de las páginas anteriores.
 
 | Tema | Fuente en el legado | Dato o decisión pendiente |
 | --- | --- | --- |

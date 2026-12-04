@@ -1,7 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import type { Role } from "@/api/types";
-import logo from "@/assets/ITSL_1.png";
 import { Button } from "@/components/ui/button";
 
 const publicLinks = [
@@ -45,7 +44,7 @@ export function Layout({
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-8">
           <Link to="/inicio" className="flex max-w-full items-center gap-3">
             <img
-              src={logo}
+              src={`${import.meta.env.BASE_URL}images/ITSL_1.png`}
               alt=""
               width={633}
               height={257}
