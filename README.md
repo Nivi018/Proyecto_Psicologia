@@ -1,70 +1,59 @@
-# Getting Started with Create React App
+# Portal de Psicología
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+Interfaz del Departamento de Psicología del Instituto Tecnológico Superior de Libres. Incluye un sitio público informativo y espacios privados para pacientes, profesionales clínicos y administración. Usa React, TypeScript, Vite, Tailwind CSS, shadcn/ui y TanStack Query. La API y PostgreSQL viven en el [repositorio del backend](https://github.com/Nivi018/Backend_Psicologia).
 
-## Available Scripts
+## Arrancar en local
 
-In the project directory, you can run:
+1. Usa **Node.js 24 LTS**. Instala las dependencias desde este repositorio:
 
-### `npm start`
+   ```sh
+   npm ci
+   ```
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+2. Sigue el [README del backend](https://github.com/Nivi018/Backend_Psicologia/blob/main/README.md) para preparar PostgreSQL local, migrar y crear una cuenta administrativa. Añade `http://127.0.0.1:5173` a `TRUSTED_ORIGINS` de ese backend, conservando `http://127.0.0.1:3000`. Para probar invitaciones clínicas y recuperación, configura sus directorios privados de entrega.
+3. Inicia el backend en `http://127.0.0.1:3000` y verifica `/api/v1/health/ready`.
+4. En este repositorio ejecuta `npm run dev` y abre [http://127.0.0.1:5173](http://127.0.0.1:5173). Usa `127.0.0.1` de manera consistente para que coincidan el origen y las cookies. Vite reenvía `/api` al backend sin reescribir el origen de las solicitudes.
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+Si aparece otra página o fallan los recursos al abrir `localhost:5173`, abre la URL exacta que imprime Vite. En Windows, `localhost` puede resolver a `::1` y llegar a otro proceso aunque el portal esté escuchando en `127.0.0.1`.
 
-### `npm test`
+Si Windsurf o VS Code marca `TS2307` en `@tanstack/react-query`, abre `Proyecto_Psicologia` como carpeta del proyecto y ejecuta `npm ci` ahí con Node.js 24. En un archivo `.tsx`, ejecuta **TypeScript: Select TypeScript Version → Use Workspace Version** y, si el aviso sigue visible, **TypeScript: Restart TS Server**. El proyecto configura el TypeScript de `node_modules` en [`.vscode/settings.json`](.vscode/settings.json). Confirma el resultado con `npm run typecheck`; los avisos `TS7006` sobre `error` y `query` pueden aparecer en cascada cuando el editor no resuelve TanStack Query.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+El frontend no necesita credenciales de PostgreSQL, secretos de sesión ni claves de correo. En un futuro despliegue, sirve la SPA y `/api` bajo el mismo origen HTTPS y devuelve `index.html` para las rutas del navegador que no correspondan a la API. `npm run preview` permite inspeccionar el build local; no es un servidor de producción.
 
-### `npm run build`
+## Recorrido con datos ficticios
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+| Perfil | Recorrido |
+| --- | --- |
+| Administración | Iniciar sesión, invitar al paciente con su correo y número de control, invitar al profesional por correo y, tras las activaciones, asignar al profesional al paciente. El token clínico solo está en la bandeja privada del backend. |
+| Paciente | Activar la cuenta desde el portal, iniciar sesión, consultar los profesionales asignados y solicitar una cita. Revisar el estado de la cita y las sesiones de la cuenta. |
+| Profesional | Activar la cuenta y gestionar su agenda. Crear, consultar y editar un expediente asignado, descargar su PDF y archivar cuando corresponda. |
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+Para comprobar la revocación, desde administración revoca una asignación con una cita que no haya terminado. La cita debe aparecer cancelada y el profesional debe perder el acceso al expediente. La API verifica los permisos; ocultar un enlace en el frontend no otorga ni revoca acceso.
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+El PDF contiene la versión consultada, los campos clínicos y datos mínimos de identificación. La descarga revalida el acceso contra la API. Una copia ya descargada queda en el equipo que la guardó.
 
-### `npm run eject`
+La agenda usa FullCalendar. El personal clínico empieza en la vista semanal y puede cambiar a día, mes o lista. Los pacientes empiezan en la lista de próximas citas y pueden abrir el mes o incluir citas pasadas. Si tienen un profesional asignado, pueden abrir el formulario con **Solicitar cita** o seleccionar un día en el mes para precargar la fecha. Todas las vistas muestran el horario de Ciudad de México. Para reprogramar se usa el formulario de la cita; los espacios en blanco del calendario no indican disponibilidad.
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+El formulario público de contacto es demostrativo: no envía, almacena ni comparte mensajes. Las bandejas de invitación y recuperación son locales; no hay servicio de correo ni despliegue configurado. Consulta [el inventario editorial](docs/contenido.md) para saber qué información institucional requiere validación.
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+## Verificación
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+```sh
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm audit
+```
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+Para las pruebas de navegador, instala Chromium con `npx playwright install chromium`. `npm run test:e2e` ejecuta los escenarios con respuestas simuladas. Para sumar los recorridos reales, usa una API local conectada a una **base de pruebas separada**, con los dos orígenes indicados arriba y bandejas privadas dedicadas. Configura en el entorno `E2E_ISOLATED=1`, `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD`, `E2E_STAFF_OUTBOX` y `E2E_RESET_OUTBOX`; consulta [`.env.example`](.env.example). Ejecuta `npm run test:e2e` con la API de pruebas en marcha y el puerto `5173` libre.
 
-## Learn More
+## Estructura
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+- `src/app/`: navegación, estructura pública y reglas de entrada a las vistas privadas.
+- `src/api/`: contrato HTTP y cliente de `/api/v1`.
+- `src/features/`: portal público, cuentas, administración, agenda y expedientes.
+- `src/components/ui/`: componentes de interfaz de shadcn/ui.
+- `tests/`: recorridos del portal y pruebas de integración.
 
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+Consulta el [plan de refactorización](PLAN.md) y el [inventario de transición](docs/inventario.md).

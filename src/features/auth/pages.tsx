@@ -1,0 +1,182 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { identity } from '@/api/identity'
+import { Button } from '@/components/ui/button'
+import { AuthCard, AuthField, AuthLink, FormMessages, PasswordFields } from './form-ui'
+import {
+  activationSchema, emptyPasswords, formErrorMessage, loginSchema, requestSchema, resetSchema, useAuthForm, useLinkToken,
+} from './forms'
+import { resetSession } from './session'
+
+export { AccountPage } from './account'
+
+const signInDestinations = new Set(['/cuenta', '/agenda', '/admin', '/expedientes', '/panel'])
+
+export function LoginPage() {
+  const navigate = useNavigate()
+  const { state } = useLocation()
+  const client = useQueryClient()
+  const form = useAuthForm(loginSchema, { email: '', password: '' })
+  const submit = form.submit(async ({ email, password }) => {
+    await identity.signIn({ email, password, rememberMe: false })
+    void resetSession(client)
+    const returnTo: unknown = state?.returnTo
+    const destination = typeof returnTo === 'string' && signInDestinations.has(returnTo) ? returnTo : '/cuenta'
+    void navigate(destination, { replace: true })
+  }, (error) => formErrorMessage(error, { 401: 'El correo o la contraseña no son correctos.' }))
+
+  return (
+    <AuthCard title="Iniciar sesión" description="Accede al portal con el correo de tu cuenta.">
+      <form onSubmit={submit} aria-busy={form.pending} className="grid gap-4" noValidate>
+        <fieldset disabled={form.pending} className="grid gap-4">
+          <AuthField label="Correo electrónico" {...form.register('email')} fieldError={form.errors.email?.message} type="email" autoComplete="username" maxLength={254} required />
+          <AuthField label="Contraseña" {...form.register('password')} fieldError={form.errors.password?.message} type="password" autoComplete="current-password" maxLength={128} required />
+          <Button type="submit">{form.pending ? 'Iniciando sesión…' : 'Iniciar sesión'}</Button>
+        </fieldset>
+        <FormMessages error={form.error} />
+      </form>
+      <nav aria-label="Opciones de acceso" className="mt-6 grid gap-2">
+        <AuthLink to="/recuperar">Olvidé mi contraseña</AuthLink>
+        <AuthLink to="/activar/paciente">Activar cuenta de paciente</AuthLink>
+        <AuthLink to="/activar/profesional">Activar cuenta de profesional</AuthLink>
+      </nav>
+    </AuthCard>
+  )
+}
+
+export function ActivationPage({ role }: { role: 'patient' | 'clinician' }) {
+  const patient = role === 'patient'
+  const { token } = useLinkToken(true)
+  const form = useAuthForm(activationSchema(patient), {
+    ...emptyPasswords,
+    email: '',
+    givenName: '',
+    familyName: '',
+    invitationToken: token,
+    controlNumber: '',
+  })
+  const submit = form.submit(async ({ email, givenName, familyName, invitationToken, newPassword, controlNumber }) => {
+    const registration = { email, givenName, familyName, invitationToken, password: newPassword }
+    if (patient) {
+      await identity.activatePatient({ ...registration, controlNumber })
+    } else {
+      await identity.activateClinician(registration)
+    }
+    return 'Tu cuenta está activa. Ya puedes iniciar sesión.'
+  }, (error) => formErrorMessage(error, {
+    400: 'Revisa el código de invitación.',
+    403: 'La invitación no es válida, venció, ya fue utilizada o no coincide con tus datos.',
+  }))
+
+  return (
+    <AuthCard
+      title={patient ? 'Activar cuenta de paciente' : 'Activar cuenta de profesional'}
+      description="Usa el correo y el código de la invitación que recibiste."
+    >
+      {!form.success && (
+        <form onSubmit={submit} aria-busy={form.pending} noValidate>
+          <fieldset disabled={form.pending} className="grid gap-4">
+            <AuthField label="Correo electrónico" {...form.register('email')} fieldError={form.errors.email?.message} type="email" autoComplete="username" maxLength={254} required />
+            <AuthField label="Nombre(s)" {...form.register('givenName')} fieldError={form.errors.givenName?.message} autoComplete="given-name" maxLength={100} required />
+            <AuthField label="Apellidos" {...form.register('familyName')} fieldError={form.errors.familyName?.message} autoComplete="family-name" maxLength={100} required />
+            {patient && <AuthField label="Número de control" {...form.register('controlNumber')} fieldError={form.errors.controlNumber?.message} maxLength={100} required />}
+            <AuthField
+              label="Código de invitación"
+              {...form.register('invitationToken')}
+              type="password"
+              autoComplete="off"
+              maxLength={128}
+              fieldError={form.errors.invitationToken?.message}
+              required
+            />
+            <PasswordFields
+              label="Contraseña"
+              passwordField={form.register('newPassword')}
+              confirmationField={form.register('passwordConfirmation')}
+              passwordError={form.errors.newPassword?.message}
+              confirmationError={form.errors.passwordConfirmation?.message}
+            />
+            <Button type="submit">{form.pending ? 'Activando cuenta…' : 'Activar cuenta'}</Button>
+          </fieldset>
+        </form>
+      )}
+      <div className="mt-4 grid gap-3">
+        <FormMessages error={form.error} success={form.success} />
+        <AuthLink to="/login">Volver a iniciar sesión</AuthLink>
+      </div>
+    </AuthCard>
+  )
+}
+
+export function PasswordRequestPage() {
+  const form = useAuthForm(requestSchema, { email: '' })
+  const submit = form.submit(async ({ email }) => {
+    await identity.requestPassword({
+      email,
+      redirectTo: new URL('/restablecer', window.location.origin).href,
+    })
+    return 'Si existe una cuenta con ese correo, podrás consultar el enlace en el canal de recuperación habilitado.'
+  })
+
+  return (
+    <AuthCard title="Recuperar contraseña" description="Solicita un enlace de recuperación para tu cuenta.">
+      <form onSubmit={submit} aria-busy={form.pending} noValidate>
+        <fieldset disabled={form.pending} className="grid gap-4">
+          <AuthField label="Correo electrónico" {...form.register('email')} fieldError={form.errors.email?.message} type="email" autoComplete="email" maxLength={254} required />
+          <Button type="submit">{form.pending ? 'Solicitando enlace…' : 'Solicitar enlace'}</Button>
+        </fieldset>
+      </form>
+      <div className="mt-4 grid gap-3">
+        <FormMessages error={form.error} success={form.success} />
+        <AuthLink to="/login">Volver a iniciar sesión</AuthLink>
+      </div>
+    </AuthCard>
+  )
+}
+
+export function PasswordResetPage() {
+  const client = useQueryClient()
+  const { token, expired } = useLinkToken()
+  const form = useAuthForm(resetSchema, { ...emptyPasswords, token })
+  const submit = form.submit(async ({ token, newPassword }) => {
+    await identity.resetPassword({ token, newPassword })
+    void resetSession(client)
+    return 'Tu contraseña se restableció y las sesiones anteriores se cerraron.'
+  }, (error) => formErrorMessage(error, {
+    400: 'El código de recuperación no es válido o venció. Solicita otro enlace.',
+  }))
+
+  return (
+    <AuthCard title="Restablecer contraseña" description="Elige una nueva contraseña para tu cuenta.">
+      {!form.success && (
+        <form onSubmit={submit} aria-busy={form.pending} noValidate>
+          <fieldset disabled={form.pending} className="grid gap-4">
+            <AuthField
+              label="Código de recuperación"
+              {...form.register('token')}
+              type="password"
+              autoComplete="off"
+              fieldError={form.errors.token?.message}
+              required
+            />
+            <PasswordFields
+              passwordField={form.register('newPassword')}
+              confirmationField={form.register('passwordConfirmation')}
+              passwordError={form.errors.newPassword?.message}
+              confirmationError={form.errors.passwordConfirmation?.message}
+            />
+            <Button type="submit">{form.pending ? 'Restableciendo…' : 'Restablecer contraseña'}</Button>
+          </fieldset>
+        </form>
+      )}
+      <div className="mt-4 grid gap-3">
+        <FormMessages
+          error={form.error || (expired && !form.success ? 'Este enlace no es válido o venció.' : '')}
+          success={form.success}
+        />
+        {!form.success && <AuthLink to="/recuperar">Solicitar otro enlace</AuthLink>}
+        <AuthLink to="/login">Volver a iniciar sesión</AuthLink>
+      </div>
+    </AuthCard>
+  )
+}
