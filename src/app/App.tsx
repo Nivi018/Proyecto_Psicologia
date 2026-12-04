@@ -17,13 +17,13 @@ const AdminPage = lazy(() => import('@/features/admin/pages').then(({ AdminPage 
 const AgendaPage = lazy(() => import('@/features/agenda/pages').then(({ AgendaPage }) => ({ default: AgendaPage })));
 const RecordsPage = lazy(() => import('@/features/records/pages').then(({ RecordsPage }) => ({ default: RecordsPage })));
 
-function makeQueryClient() {
-  function recheckSession(error: unknown) {
+function makeQueryClient(): QueryClient {
+  function recheckSession(error: unknown): void {
     if (error instanceof ApiError && error.status === 401 && client.getQueryData<Profile>(sessionQueryKey)) {
       void client.invalidateQueries({ queryKey: sessionQueryKey, exact: true });
     }
   }
-  const client = new QueryClient({
+  const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({
       onError: (error, query) => {
         if (query.queryKey[0] !== sessionQueryKey[0]) recheckSession(error);
