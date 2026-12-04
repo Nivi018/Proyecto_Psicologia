@@ -16,6 +16,8 @@ Interfaz del Departamento de Psicología del Instituto Tecnológico Superior de 
 
 Si aparece otra página o fallan los recursos al abrir `localhost:5173`, abre la URL exacta que imprime Vite. En Windows, `localhost` puede resolver a `::1` y llegar a otro proceso aunque el portal esté escuchando en `127.0.0.1`.
 
+Si Windsurf o VS Code marca `TS2307` en `@tanstack/react-query`, abre `Proyecto_Psicologia` como carpeta del proyecto y ejecuta `npm ci` ahí con Node.js 24. En un archivo `.tsx`, ejecuta **TypeScript: Select TypeScript Version → Use Workspace Version** y, si el aviso sigue visible, **TypeScript: Restart TS Server**. El proyecto configura el TypeScript de `node_modules` en [`.vscode/settings.json`](.vscode/settings.json). Confirma el resultado con `npm run typecheck`; los avisos `TS7006` sobre `error` y `query` pueden aparecer en cascada cuando el editor no resuelve TanStack Query.
+
 El frontend no necesita credenciales de PostgreSQL, secretos de sesión ni claves de correo. En un futuro despliegue, sirve la SPA y `/api` bajo el mismo origen HTTPS y devuelve `index.html` para las rutas del navegador que no correspondan a la API. `npm run preview` permite inspeccionar el build local; no es un servidor de producción.
 
 ## Recorrido con datos ficticios
