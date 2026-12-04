@@ -78,11 +78,11 @@ export function Layout({
             ) : (
               <>
                 {role === "admin" ? (
-                  <NavLink className={navClass} to="/admin">
+                  <NavLink className={navClass} to="/panel">
                     Administración
                   </NavLink>
                 ) : (
-                  <NavLink className={navClass} to="/agenda">
+                  <NavLink className={navClass} to="/panel">
                     Agenda
                   </NavLink>
                 )}
@@ -105,9 +105,10 @@ export function Layout({
               </>
             )}
           </nav>
-          {signOutFailed && (
+          {signingOut && <span role="status" className="sr-only">Cerrando la sesión de este dispositivo…</span>}
+          {signOutFailed && role && (
             <p role="alert" className="basis-full text-sm">
-              No pudimos confirmar el cierre de sesión. Vuelve a intentarlo.
+              No se pudo confirmar el cierre de sesión. Pulsa «Cerrar sesión» para volver a intentarlo.
             </p>
           )}
         </div>

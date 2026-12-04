@@ -5,26 +5,29 @@ import { Link } from 'react-router-dom'
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { cn } from '@/lib/utils'
 
 export function AuthCard({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <Card className="mx-auto w-full max-w-xl">
-      <CardHeader>
-        <h1 className="text-2xl font-semibold">{title}</h1>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
+    <div className="px-4 py-6">
+      <Card className="mx-auto w-full max-w-xl">
+        <CardHeader>
+          <h1 className="text-2xl font-semibold">{title}</h1>
+          <CardDescription>{description}</CardDescription>
+        </CardHeader>
+        <CardContent>{children}</CardContent>
+      </Card>
+    </div>
   )
 }
 
-export function AuthField({ label, fieldError, ...props }: ComponentProps<typeof Input> & { label: string; fieldError?: string }) {
+export function AuthField({ label, fieldError, className, ...props }: ComponentProps<typeof Input> & { label: string; fieldError?: string }) {
   const id = useId()
   const description = [props['aria-describedby'], fieldError && `${id}-error`].filter(Boolean).join(' ')
   return (
     <div className="grid gap-2">
       <Label htmlFor={id}>{label}</Label>
-      <Input {...props} id={id} aria-invalid={!!fieldError} aria-describedby={description || undefined} />
+      <Input {...props} id={id} className={cn('min-h-11', className)} aria-invalid={!!fieldError} aria-describedby={description || undefined} />
       {fieldError && <p id={`${id}-error`} role="alert" className="text-sm text-destructive">{fieldError}</p>}
     </div>
   )
@@ -82,5 +85,5 @@ export function FormMessages({ error, success }: { error: string; success?: stri
 }
 
 export function AuthLink({ to, children }: { to: string; children: ReactNode }) {
-  return <Link to={to} className="text-sm font-medium underline underline-offset-4">{children}</Link>
+  return <Link to={to} className="inline-flex min-h-11 items-center justify-self-start text-sm font-medium underline underline-offset-4">{children}</Link>
 }

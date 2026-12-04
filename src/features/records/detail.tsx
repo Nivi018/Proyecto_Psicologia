@@ -4,9 +4,10 @@ import { Button } from '@/components/ui/button';
 import { useRecordAction } from './action';
 import {
   accessDenied, archiveRecord, clinicalNoteFields, getPatientAssignments, getRecord, hasStatus,
-  recordDate, recordKey, recordListPrefix, updateRecord, type ClinicalFields, type ClinicalRecord,
+  patientName, recordDate, recordKey, recordListPrefix, updateRecord, type ClinicalFields, type ClinicalRecord,
   type PatientAssignment,
 } from './api';
+import { useDraftGuard, type DraftGuard } from './draft';
 import { RecordFields } from './form';
 import { clinicalFields, recordFormValues, useRecordForm } from './form-state';
 
@@ -17,12 +18,13 @@ type Mode =
   | { kind: 'archive-conflict' };
 
 export function RecordDetail({
-  id, patient, onClose, onDenied,
+  id, patient, onClose, onDenied, draftGuard,
 }: {
   id: string;
   patient: PatientAssignment;
   onClose: () => void;
   onDenied: () => void;
+  draftGuard: DraftGuard;
 }) {
   const client = useQueryClient();
   const detail = useQuery({
@@ -39,6 +41,7 @@ export function RecordDetail({
   const { busy, run } = useRecordAction();
   const [mode, setMode] = useState<Mode>({ kind: 'view' });
   const [feedback, setFeedback] = useState<{ message: string; error: boolean }>();
+  const canLeave = useDraftGuard(draftGuard, mode.kind === 'edit' && form.formState.isDirty, busy);
 
   useEffect(() => {
     if (denied) onDenied();
@@ -183,13 +186,15 @@ export function RecordDetail({
     <section className="space-y-4 rounded-lg border p-4 sm:p-6" aria-label="Detalle del expediente">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold">Expediente clínico</h2>
+          <h2 className="text-xl font-semibold">Expediente clínico de {patientName(patient)}</h2>
           <p className="text-sm text-muted-foreground">
             Versión {record.version} · {record.archivedAt ? 'Archivado' : 'Activo'}
             {' · '}Actualizado el {recordDate.format(new Date(record.updatedAt))}
           </p>
         </div>
-        <Button variant="outline" disabled={busy || mode.kind === 'edit'} onClick={onClose}>
+        <Button variant="outline" disabled={busy} onClick={() => {
+          if (canLeave()) onClose();
+        }}>
           Volver a la lista
         </Button>
       </div>
@@ -198,7 +203,12 @@ export function RecordDetail({
           {feedback.message}
         </p>
       )}
-      {mode.kind !== 'edit' && <RecordReadout record={record} />}
+      {mode.kind !== 'edit' && (
+        <div className="space-y-3">
+          <h3 className="font-semibold">Notas clínicas</h3>
+          <RecordReadout record={record} />
+        </div>
+      )}
       {mode.kind === 'view' && (
         <div className="flex flex-wrap gap-2">
           {!record.archivedAt && (
@@ -236,13 +246,15 @@ export function RecordDetail({
                 : 'Conservamos tus cambios en el borrador. Compáralos con la versión guardada antes de volver a guardar.'}</p>
             </div>
           )}
-          <h3 className="font-semibold">Borrador de edición</h3>
+          <h3 className="font-semibold">Editar notas clínicas</h3>
           <RecordFields form={form} readOnly={busy || Boolean(mode.base.archivedAt)} />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={busy || mode.conflict === 'detected' || Boolean(mode.base.archivedAt)}>
               Guardar cambios
             </Button>
-            <Button type="button" variant="outline" disabled={busy} onClick={returnToDetail}>Descartar borrador</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => {
+              if (canLeave()) returnToDetail();
+            }}>Descartar borrador</Button>
           </div>
         </form>
       )}

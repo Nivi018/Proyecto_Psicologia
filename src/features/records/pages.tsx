@@ -1,19 +1,22 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { useRecordAction } from './action';
+import { AppointmentHistory } from './appointment-history';
 import {
   accessDenied, assignmentKey, createRecord, getPatientAssignments, listPatientRecords, patientName,
   recordDate, recordListPrefix, type PatientAssignment,
 } from './api';
 import { RecordDetail } from './detail';
+import { useDraftGuard, type DraftGuard } from './draft';
 import { RecordFields } from './form';
 import { clinicalFields, useRecordForm } from './form-state';
 
-export function RecordsPage() {
+export function RecordsPage({ initialPatientId = '' }: { initialPatientId?: string }) {
   const pickerId = useId();
-  const [patientId, setPatientId] = useState('');
+  const draftGuard = useRef<(() => boolean) | null>(null);
+  const [patientId, setPatientId] = useState(initialPatientId);
   const [notice, setNotice] = useState('');
   const assignments = useQuery({
     queryKey: assignmentKey,
@@ -43,7 +46,9 @@ export function RecordsPage() {
     <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Expedientes clínicos</h1>
-        <p className="text-muted-foreground">Selecciona un paciente con asignación vigente.</p>
+        <p className="text-muted-foreground">
+          Selecciona un paciente asignado para abrir su expediente y consultar sus citas.
+        </p>
       </header>
       {notice && <p role="alert">{notice}</p>}
       {isPending && <p role="status">Cargando asignaciones…</p>}
@@ -65,6 +70,7 @@ export function RecordsPage() {
               value={patient?.patientId ?? ''}
               disabled={!patient && isFetching}
               onChange={(event) => {
+                if (draftGuard.current?.() === false) return;
                 setPatientId(event.currentTarget.value);
                 setNotice('');
               }}
@@ -79,12 +85,21 @@ export function RecordsPage() {
           </div>
         )
       )}
-      {patient && <PatientRecords key={patient.assignmentId} patient={patient} onDenied={closeOnDenial} />}
+      {patient && (
+        <div key={patient.assignmentId} className="space-y-6">
+          <PatientRecords patient={patient} onDenied={closeOnDenial} draftGuard={draftGuard} />
+          <AppointmentHistory patientId={patient.patientId} onDenied={closeOnDenial} />
+        </div>
+      )}
     </div>
   );
 }
 
-function PatientRecords({ patient, onDenied }: { patient: PatientAssignment; onDenied: () => void }) {
+function PatientRecords({ patient, onDenied, draftGuard }: {
+  patient: PatientAssignment;
+  onDenied: () => void;
+  draftGuard: DraftGuard;
+}) {
   const client = useQueryClient();
   const [includeArchived, setIncludeArchived] = useState(false);
   const [screen, setScreen] = useState<{ kind: 'list' | 'create' } | { kind: 'detail'; id: string }>({ kind: 'list' });
@@ -105,7 +120,13 @@ function PatientRecords({ patient, onDenied }: { patient: PatientAssignment; onD
   if (denied) return null;
   if (screen.kind === 'detail') {
     return (
-      <RecordDetail id={screen.id} patient={patient} onDenied={onDenied} onClose={() => setScreen({ kind: 'list' })} />
+      <RecordDetail
+        id={screen.id}
+        patient={patient}
+        onDenied={onDenied}
+        onClose={() => setScreen({ kind: 'list' })}
+        draftGuard={draftGuard}
+      />
     );
   }
   if (screen.kind === 'create') {
@@ -114,6 +135,7 @@ function PatientRecords({ patient, onDenied }: { patient: PatientAssignment; onD
         patient={patient}
         onDenied={onDenied}
         onCancel={() => setScreen({ kind: 'list' })}
+        draftGuard={draftGuard}
         onCreated={(id) => {
           void client.invalidateQueries({ queryKey: listPrefix });
           setScreen({ kind: 'detail', id });
@@ -126,7 +148,12 @@ function PatientRecords({ patient, onDenied }: { patient: PatientAssignment; onD
   return (
     <section className="space-y-4" aria-label="Lista de expedientes">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold">Expedientes de {patientName(patient)}</h2>
+        <div>
+          <h2 className="text-xl font-semibold">Expedientes de {patientName(patient)}</h2>
+          <p className="text-sm text-muted-foreground">
+            Aquí aparece el expediente que se abre con la primera asignación. Abre un expediente activo para editar sus notas clínicas.
+          </p>
+        </div>
         <Button onClick={() => setScreen({ kind: 'create' })}>Nuevo expediente</Button>
       </div>
       <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
@@ -149,7 +176,12 @@ function PatientRecords({ patient, onDenied }: { patient: PatientAssignment; onD
           )}
         </div>
       )}
-      {records.isSuccess && items.length === 0 && <p>No hay expedientes con este filtro.</p>}
+      {records.isSuccess && items.length === 0 && (
+        <div className="space-y-1">
+          <p>No hay expedientes con este filtro.</p>
+          {!includeArchived && <p className="text-sm text-muted-foreground">Puedes incluir los archivados o crear un expediente.</p>}
+        </div>
+      )}
       {items.length > 0 && (
         <ul className="divide-y rounded-lg border">
           {items.map((record) => (
@@ -165,7 +197,7 @@ function PatientRecords({ patient, onDenied }: { patient: PatientAssignment; onD
                 aria-label={`Abrir expediente creado el ${recordDate.format(new Date(record.createdAt))}`}
                 onClick={() => setScreen({ kind: 'detail', id: record.id })}
               >
-                Ver expediente
+                Abrir expediente
               </Button>
             </li>
           ))}
@@ -181,15 +213,17 @@ function PatientRecords({ patient, onDenied }: { patient: PatientAssignment; onD
 }
 
 function CreateRecordForm({
-  patient, onDenied, onCancel, onCreated,
+  patient, onDenied, onCancel, onCreated, draftGuard,
 }: {
   patient: PatientAssignment;
   onDenied: () => void;
   onCancel: () => void;
   onCreated: (id: string) => void;
+  draftGuard: DraftGuard;
 }) {
   const form = useRecordForm();
   const { busy, run } = useRecordAction();
+  const canLeave = useDraftGuard(draftGuard, form.formState.isDirty, busy);
   const [failed, setFailed] = useState(false);
   const submit = form.handleSubmit((values) => run(async (signal) => {
     setFailed(false);
@@ -211,7 +245,9 @@ function CreateRecordForm({
         <RecordFields form={form} readOnly={busy} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={busy}>{busy ? 'Creando…' : 'Crear expediente'}</Button>
-          <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancelar</Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => {
+            if (canLeave()) onCancel();
+          }}>Cancelar</Button>
         </div>
       </form>
     </section>

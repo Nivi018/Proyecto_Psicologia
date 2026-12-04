@@ -1,6 +1,6 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Suspense, lazy, type ReactNode } from 'react';
-import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { Fragment, Suspense, lazy, type ReactNode } from 'react';
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ApiError } from '@/api/client';
 import type { Profile, Role } from '@/api/types';
 import { sessionQueryKey, useLogout, useSession } from '@/features/auth/session';
@@ -38,9 +38,13 @@ function makeQueryClient(): QueryClient {
   return client;
 }
 
-function destination(role: Role) {
-  return role === 'admin' ? '/admin' : '/agenda';
-}
+const allRoles = ['patient', 'clinician', 'admin'] as const;
+const privateRoutes = {
+  '/cuenta': allRoles,
+  '/agenda': ['patient', 'clinician'],
+  '/admin': ['admin'],
+  '/expedientes': ['clinician'],
+} satisfies Record<string, readonly Role[]>;
 
 function LoadingPage() {
   return <p role="status" className="mx-auto max-w-6xl px-4 py-12">Cargando…</p>;
@@ -58,11 +62,14 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
 function PortalLayout() {
   const session = useSession();
   const logout = useLogout();
+  const navigate = useNavigate();
   const { pathname } = useLocation();
   return (
     <Layout
       role={session.isSuccess ? session.data?.role : undefined}
-      signOut={() => logout.mutate()}
+      signOut={() => logout.mutate(undefined, {
+        onSuccess: () => void navigate('/login', { replace: true, state: { signedOut: true } }),
+      })}
       signingOut={logout.isPending}
       signOutFailed={logout.isError}
     >
@@ -77,30 +84,39 @@ function PortalLayout() {
 
 function Protected({ roles, children }: { roles?: readonly Role[]; children: (role: Role) => ReactNode }) {
   const session = useSession();
-  const { pathname } = useLocation();
+  const { pathname, search, hash } = useLocation();
   if (session.isPending) return <LoadingPage />;
   if (session.isError) {
     return (
       <Notice title="No pudimos comprobar tu sesión">
         <p>Comprueba que el servicio esté disponible y vuelve a intentarlo.</p>
-        <button className="rounded-md border px-4 py-2" onClick={() => void session.refetch()}>Reintentar</button>
+        <button className="rounded-md border px-4 py-2" disabled={session.isFetching} onClick={() => void session.refetch()}>Reintentar</button>
       </Notice>
     );
   }
-  if (!session.data) return <Navigate to="/login" replace state={{ returnTo: pathname }} />;
-  const { role } = session.data;
+  if (!session.data) return <Navigate to="/login" replace state={{ returnTo: pathname + search + hash }} />;
+  const { id, role } = session.data;
   if (roles && !roles.includes(role)) {
     return (
       <Notice title="No tienes acceso a esta sección">
-        <Link className="text-primary underline" to={destination(role)}>Volver a mi panel</Link>
+        <Link className="text-primary underline" to="/panel">Volver a mi panel</Link>
       </Notice>
     );
   }
-  return children(role);
+  return <Fragment key={`${id}:${role}`}>{children(role)}</Fragment>;
 }
 
-function Workspace() {
-  return <Protected>{(role) => <Navigate to={destination(role)} replace />}</Protected>;
+function Workspace({ role }: { role: Role }) {
+  const { state } = useLocation();
+  const returnTo: unknown = state?.returnTo;
+  if (typeof returnTo === 'string') {
+    const path = returnTo.split(/[?#]/, 1)[0].replace(/\/+$/, '').toLowerCase();
+    const routes: [string, readonly Role[]][] = Object.entries(privateRoutes);
+    if (routes.some(([route, roles]) => route === path && roles.includes(role))) {
+      return <Navigate to={returnTo} replace />;
+    }
+  }
+  return role === 'admin' ? <AdminPage /> : <AgendaPage role={role} />;
 }
 
 function LegacyService() {
@@ -115,7 +131,14 @@ function LegacyAbout() {
 
 function ServicesRoute() {
   const { hash } = useLocation();
-  return hash === '#Contacto' ? <Navigate to="/contacto" replace /> : <ServicesPage />;
+  const session = useSession();
+  return hash === '#Contacto' ? <Navigate to="/contacto" replace /> : <ServicesPage role={session.data?.role} />;
+}
+
+function RecordsRoute() {
+  const { state } = useLocation();
+  const patientId = typeof state?.patientId === 'string' ? state.patientId : '';
+  return <RecordsPage key={patientId} initialPatientId={patientId} />;
 }
 
 export default function App({ queryClient = defaultQueryClient }: { queryClient?: QueryClient } = {}) {
@@ -134,15 +157,15 @@ export default function App({ queryClient = defaultQueryClient }: { queryClient?
             <Route path="/activar/profesional" element={<ActivationPage role="clinician" />} />
             <Route path="/recuperar" element={<PasswordRequestPage />} />
             <Route path="/restablecer" element={<PasswordResetPage />} />
-            <Route path="/panel" element={<Workspace />} />
-            <Route path="/cuenta" element={<Protected>{() => <AccountPage />}</Protected>} />
-            <Route path="/admin" element={<Protected roles={['admin']}>{() => <AdminPage />}</Protected>} />
+            <Route path="/panel" element={<Protected>{(role) => <Workspace role={role} />}</Protected>} />
+            <Route path="/cuenta" element={<Protected roles={privateRoutes['/cuenta']}>{() => <AccountPage />}</Protected>} />
+            <Route path="/admin" element={<Protected roles={privateRoutes['/admin']}>{() => <AdminPage />}</Protected>} />
             <Route path="/agenda" element={
-              <Protected roles={['patient', 'clinician']}>
+              <Protected roles={privateRoutes['/agenda']}>
                 {(role) => role !== 'admin' && <AgendaPage role={role} />}
               </Protected>
             } />
-            <Route path="/expedientes" element={<Protected roles={['clinician']}>{() => <RecordsPage />}</Protected>} />
+            <Route path="/expedientes" element={<Protected roles={privateRoutes['/expedientes']}>{() => <RecordsRoute />}</Protected>} />
             <Route path="/Info" element={<LegacyAbout />} />
             <Route path="/curriculum" element={<Navigate to="/conocenos" replace />} />
             <Route path="/portafolio" element={<Navigate to="/servicios" replace />} />

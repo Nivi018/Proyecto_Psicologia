@@ -23,6 +23,7 @@ function PatientInvitationForm() {
     button?.focus();
   }, []);
   const [invitation, setInvitation] = useState<PatientInvitation | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState("");
   const form = useForm({
     resolver: zodResolver(patientSchema),
     defaultValues: { email: "", controlNumber: "" },
@@ -37,6 +38,15 @@ function PatientInvitationForm() {
   });
   const { errors } = form.formState;
 
+  async function copyCode(token: string) {
+    try {
+      await navigator.clipboard.writeText(token);
+      setCopyFeedback("Código copiado.");
+    } catch {
+      setCopyFeedback("No se pudo copiar automáticamente. Selecciona el código y cópialo.");
+    }
+  }
+
   return (
     <div ref={card} tabIndex={-1} aria-labelledby="patient-invite-heading" className="grid content-start gap-3 rounded-lg border p-4">
       <h3 id="patient-invite-heading" className="font-semibold">Invitar paciente</h3>
@@ -45,17 +55,23 @@ function PatientInvitationForm() {
         <>
           <AdminBanner>
             <p>Invitación creada. El código aparece una sola vez. Compártelo por un canal privado antes de cerrarlo.</p>
+            <p>Indica al paciente que abra «Activar cuenta de paciente» y use el correo y el número de control de la invitación. Cuando active su cuenta, búscalo en Pacientes para asignarle un profesional.</p>
             <p>Vence: <time dateTime={invitation.expiresAt}>{formatAdminDate(invitation.expiresAt)}</time>.</p>
           </AdminBanner>
           <code aria-label="Código de invitación de paciente" className="select-all break-all rounded-md bg-muted p-3 text-sm">
             {invitation.token}
           </code>
-          <Button ref={focusDismiss} variant="outline" type="button" onClick={() => {
-            setInvitation(null);
-            card.current?.focus();
-          }}>
-            Ocultar código de invitación
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={() => void copyCode(invitation.token)}>Copiar código</Button>
+            <Button ref={focusDismiss} variant="outline" type="button" onClick={() => {
+              setInvitation(null);
+              setCopyFeedback("");
+              card.current?.focus();
+            }}>
+              Ocultar código de invitación
+            </Button>
+          </div>
+          {copyFeedback && <p role="status" className="text-sm">{copyFeedback}</p>}
         </>
       ) : (
         <form className="grid gap-3" noValidate onSubmit={form.handleSubmit((values) => issue.mutate(values))}>
@@ -78,7 +94,8 @@ function StaffInvitationForm() {
   });
   const issue = useMutation({
     mutationFn: async (body: z.infer<typeof staffSchema>) => {
-      await api("/admin/staff", { method: "POST", body });
+      const { expiresAt } = await api<{ expiresAt: string }>("/admin/staff", { method: "POST", body });
+      return { expiresAt };
     },
     onSuccess: () => form.reset(),
     retry: false,
@@ -93,7 +110,14 @@ function StaffInvitationForm() {
           <AdminField id="staff-invite-email" label="Correo del profesional" type="email" registration={form.register("email")} error={form.formState.errors.email?.message} />
           <Button type="submit">{issue.isPending ? "Enviando invitación…" : "Invitar profesional"}</Button>
         </fieldset>
-        {issue.isSuccess && <AdminBanner>Invitación de profesional entregada al canal privado.</AdminBanner>}
+        {issue.isSuccess && (
+          <AdminBanner>
+            Invitación de profesional entregada al canal privado. Cuando el profesional active su cuenta, búscalo en Personal para crear asignaciones.
+            {issue.data.expiresAt && (
+              <p>Vence: <time dateTime={issue.data.expiresAt}>{formatAdminDate(issue.data.expiresAt)}</time>.</p>
+            )}
+          </AdminBanner>
+        )}
         {issue.isError && (
           <AdminBanner error>{adminError(issue.error, { 503: "El canal privado de invitaciones del personal no está disponible." })}</AdminBanner>
         )}

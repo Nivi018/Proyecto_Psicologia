@@ -1,4 +1,4 @@
-import type { AppointmentStatus, Assignment } from "./api";
+import type { Appointment, AppointmentStatus, Assignment } from "./api";
 
 export const statusLabels: Record<AppointmentStatus, string> = {
   requested: "Solicitada",
@@ -14,6 +14,10 @@ export const titles = {
 
 export function visibleTitle(title: string) {
   return Object.values(titles).find((allowed) => allowed === title) ?? titles.general;
+}
+
+export function appointmentTitle({ title, sessionNumber }: Appointment) {
+  return sessionNumber === null ? visibleTitle(title) : `${visibleTitle(title)} · Sesión ${sessionNumber}`;
 }
 
 export function assignmentName(assignment: Assignment) {

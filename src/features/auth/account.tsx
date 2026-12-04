@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { ApiError } from '@/api/client'
 import { identity } from '@/api/identity'
 import type { Profile, Role } from '@/api/types'
+import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { AuthCard, AuthField, FormMessages, PasswordFields } from './form-ui'
 import { changeSchema, emptyPasswords, formErrorMessage, useAuthForm } from './forms'
@@ -44,6 +48,7 @@ export function AccountPage() {
 
 function AccountDetails({ profile }: { profile: Profile }) {
   const logout = useLogout()
+  const navigate = useNavigate()
 
   return (
     <AuthCard title="Mi cuenta" description="Consulta tu perfil y administra el acceso a tu cuenta.">
@@ -58,12 +63,16 @@ function AccountDetails({ profile }: { profile: Profile }) {
               <div><dt className="font-medium">Número de control</dt><dd>{profile.controlNumber}</dd></div>
             )}
           </dl>
-          <div>
-            <Button variant="outline" onClick={() => logout.mutate()} disabled={logout.isPending}>
-              {logout.isPending ? 'Cerrando sesión…' : 'Cerrar sesión'}
+          <div className="grid justify-items-start gap-2">
+            <p className="text-sm text-muted-foreground">Este botón cierra la sesión en este navegador.</p>
+            <Button variant="outline" onClick={() => logout.mutate(undefined, {
+              onSuccess: () => void navigate('/login', { replace: true, state: { signedOut: true } }),
+            })} disabled={logout.isPending}>
+              {logout.isPending ? 'Cerrando sesión…' : 'Cerrar sesión en este navegador'}
             </Button>
+            {logout.isPending && <span role="status" className="sr-only">Cerrando la sesión de este navegador…</span>}
           </div>
-          <FormMessages error={logout.error ? formErrorMessage(logout.error) : ''} />
+          <FormMessages error={logout.isError ? 'No se pudo confirmar el cierre de sesión. Vuelve a intentarlo.' : ''} />
         </section>
         <PasswordChange profileId={profile.id} />
         <SessionsPanel profileId={profile.id} />
@@ -129,6 +138,7 @@ function PasswordChange({ profileId }: { profileId: string }) {
 
 function SessionsPanel({ profileId }: { profileId: string }) {
   const client = useQueryClient()
+  const navigate = useNavigate()
   const queryKey = sessionsKey(profileId)
   const sessions = useQuery({
     queryKey,
@@ -143,6 +153,7 @@ function SessionsPanel({ profileId }: { profileId: string }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [confirmAll, setConfirmAll] = useState(false)
 
   useEffect(() => {
     const problem = sessions.error
@@ -151,14 +162,16 @@ function SessionsPanel({ profileId }: { profileId: string }) {
     }
   }, [client, sessions.error])
 
-  async function revoke(action: () => Promise<unknown>, closesCurrent: boolean, message: string) {
+  async function revoke(action: () => Promise<{ status: boolean }>, closesCurrent: boolean, message: string) {
     setPending(true)
     setError('')
     setSuccess('')
     try {
-      await action()
+      const result = await action()
+      if (result.status !== true) throw new ApiError(502, 'INVALID_RESPONSE')
       if (closesCurrent) {
         await setSignedOut(client)
+        void navigate('/login', { replace: true, state: { signedOut: true } })
       } else {
         await client.invalidateQueries({ queryKey, exact: true })
         setSuccess(message)
@@ -168,7 +181,11 @@ function SessionsPanel({ profileId }: { profileId: string }) {
         if (problem.status === 401) void client.invalidateQueries({ queryKey: sessionQueryKey, exact: true })
         if (problem.status === 404) void client.invalidateQueries({ queryKey, exact: true })
       }
-      setError(formErrorMessage(problem, { 404: 'Esa sesión ya no está activa.' }))
+      if (problem instanceof ApiError && problem.status === 404) {
+        setError('Esa sesión ya no está activa.')
+      } else {
+        setError('No se pudo confirmar el cierre de las sesiones solicitadas. Vuelve a intentarlo.')
+      }
     } finally {
       setPending(false)
     }
@@ -177,9 +194,11 @@ function SessionsPanel({ profileId }: { profileId: string }) {
   const otherSessions = sessions.data?.items.some(({ id }) => id !== sessions.data?.currentId) ?? false
 
   return (
-    <section aria-labelledby="account-sessions" className="grid gap-4 border-t pt-6" aria-busy={sessions.isFetching || pending}>
+    <section aria-labelledby="account-sessions" className="grid gap-4 border-t pt-6">
       <h2 id="account-sessions" className="text-lg font-semibold">Sesiones activas</h2>
-      <p className="text-sm text-muted-foreground">Los horarios se muestran en la zona de Ciudad de México.</p>
+      <p className="text-sm text-muted-foreground">
+        Consulta tus sesiones abiertas y cierra las que ya no necesites. Los horarios se muestran en la zona de Ciudad de México.
+      </p>
       {sessions.isPending && <p role="status">Consultando las sesiones…</p>}
       {sessions.isError && (
         <div className="grid gap-4">
@@ -222,18 +241,39 @@ function SessionsPanel({ profileId }: { profileId: string }) {
             >
               Cerrar las demás sesiones
             </Button>
-            <Button
-              variant="destructive"
-              disabled={pending || sessions.isFetching}
-              onClick={() => void revoke(identity.revokeAllSessions, true, '')}
-            >
-              Cerrar todas las sesiones
-            </Button>
+            <AlertDialog open={confirmAll} onOpenChange={(open) => {
+              if (pending) return
+              setError('')
+              setSuccess('')
+              setConfirmAll(open)
+            }}>
+              <AlertDialogTrigger asChild>
+                <Button type="button" variant="destructive" disabled={pending || sessions.isFetching}>
+                  Cerrar todas las sesiones
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Cerrar todas las sesiones?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    También se cerrará la sesión en este navegador. Tendrás que volver a iniciar sesión para acceder al portal.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <FormMessages error={error} />
+                {pending && <p role="status" className="text-sm">Cerrando todas las sesiones…</p>}
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={pending}>Cancelar</AlertDialogCancel>
+                  <Button type="button" variant="destructive" disabled={pending} onClick={() => void revoke(identity.revokeAllSessions, true, '')}>
+                    Confirmar cierre de todas las sesiones
+                  </Button>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
-          {pending && <p role="status">Actualizando las sesiones…</p>}
+          {pending && !confirmAll && <p role="status">Actualizando las sesiones…</p>}
         </>
       )}
-      <FormMessages error={error} success={success} />
+      {!confirmAll && <FormMessages error={error} success={success} />}
     </section>
   )
 }

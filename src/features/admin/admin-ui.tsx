@@ -70,6 +70,7 @@ export function AdminField({
   id,
   label,
   registration,
+  description,
   error,
   type = "text",
   required = true,
@@ -77,10 +78,12 @@ export function AdminField({
   id: string;
   label: string;
   registration: UseFormRegisterReturn;
+  description?: string;
   error?: string;
   type?: "email" | "text";
   required?: boolean;
 }) {
+  const describedBy = [description && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ");
   return (
     <div className="grid gap-1.5">
       <Label htmlFor={id}>{label}</Label>
@@ -91,8 +94,9 @@ export function AdminField({
         required={required}
         {...registration}
         aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={describedBy || undefined}
       />
+      {description && <p id={`${id}-help`} className="wrap-anywhere text-sm text-muted-foreground">{description}</p>}
       {error && <p id={`${id}-error`} className="text-sm text-destructive">{error}</p>}
     </div>
   );
