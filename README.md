@@ -10,7 +10,7 @@ Interfaz del Departamento de Psicología del Instituto Tecnológico Superior de 
    npm ci
    ```
 
-2. Sigue el [README del backend](https://github.com/Nivi018/Backend_Psicologia/blob/main/README.md) para preparar PostgreSQL local, migrar y crear una cuenta administrativa. Añade `http://127.0.0.1:5173` a `TRUSTED_ORIGINS` de ese backend, conservando `http://127.0.0.1:3000`. Para probar invitaciones clínicas y recuperación, configura sus directorios privados de entrega.
+2. Usa la versión correspondiente del [backend](https://github.com/Nivi018/Backend_Psicologia) que incorpora la apertura automática de expedientes y la numeración de citas al confirmar. Sigue su README para preparar PostgreSQL local, migrar y crear una cuenta administrativa. Añade `http://127.0.0.1:5173` a `TRUSTED_ORIGINS` de ese backend, conservando `http://127.0.0.1:3000`. Para probar invitaciones clínicas y recuperación, configura sus directorios privados de entrega.
 3. Inicia el backend en `http://127.0.0.1:3000` y verifica `/api/v1/health/ready`.
 4. En este repositorio ejecuta `npm run dev` y abre [http://127.0.0.1:5173](http://127.0.0.1:5173). Usa `127.0.0.1` de manera consistente para que coincidan el origen y las cookies. Vite reenvía `/api` al backend sin reescribir el origen de las solicitudes.
 
@@ -24,15 +24,15 @@ El frontend no necesita credenciales de PostgreSQL, secretos de sesión ni clave
 
 | Perfil | Recorrido |
 | --- | --- |
-| Administración | Iniciar sesión, invitar al paciente con su correo y número de control, invitar al profesional por correo y, tras las activaciones, asignar al profesional al paciente. El token clínico solo está en la bandeja privada del backend. |
-| Paciente | Activar la cuenta desde el portal, iniciar sesión, consultar los profesionales asignados y solicitar una cita. Revisar el estado de la cita y las sesiones de la cuenta. |
-| Profesional | Activar la cuenta y gestionar su agenda. Crear, consultar y editar un expediente asignado, descargar su PDF y archivar cuando corresponda. |
+| Administración | Iniciar sesión para ir al panel, invitar al paciente con su correo y número de control, invitar al profesional por correo y asignarlo al paciente cuando ambas cuentas estén activas. La primera asignación abre el expediente si todavía no existe. El token del profesional solo se entrega por el canal privado del backend. |
+| Paciente | Activar la cuenta con una invitación e iniciar sesión para ver las próximas citas. Una vez asignado un profesional, proponer una fecha y hora y consultar el estado de la solicitud en Agenda. Si falta la invitación o la asignación, acudir al Departamento de Psicología. |
+| Profesional | Activar la cuenta e iniciar sesión para ver Agenda y las solicitudes pendientes. Usar **Ver expediente** desde la cita para abrir los expedientes del paciente asignado, anotar el seguimiento, consultar las citas que comparte con ese paciente y descargar el PDF clínico. |
 
 Para comprobar la revocación, desde administración revoca una asignación con una cita que no haya terminado. La cita debe aparecer cancelada y el profesional debe perder el acceso al expediente. La API verifica los permisos; ocultar un enlace en el frontend no otorga ni revoca acceso.
 
 El PDF contiene la versión consultada, los campos clínicos y datos mínimos de identificación. La descarga revalida el acceso contra la API. Una copia ya descargada queda en el equipo que la guardó.
 
-La agenda usa FullCalendar. El personal clínico empieza en la vista semanal y puede cambiar a día, mes o lista. Los pacientes empiezan en la lista de próximas citas y pueden abrir el mes o incluir citas pasadas. Si tienen un profesional asignado, pueden abrir el formulario con **Solicitar cita** o seleccionar un día en el mes para precargar la fecha. Todas las vistas muestran el horario de Ciudad de México. Para reprogramar se usa el formulario de la cita; los espacios en blanco del calendario no indican disponibilidad.
+El personal clínico empieza en la vista semanal y puede cambiar a día, mes o lista. Los pacientes empiezan en la lista de próximas citas y pueden abrir el mes o incluir citas pasadas. **Solicitar cita** y seleccionar un día del mes abren el mismo formulario. El paciente propone el inicio; el sistema calcula una hora de duración y asigna el número de sesión cuando el profesional confirma. Todas las vistas muestran el horario de Ciudad de México. Los espacios en blanco del calendario no indican disponibilidad.
 
 El formulario público de contacto es demostrativo: no envía, almacena ni comparte mensajes. Las bandejas de invitación y recuperación son locales; no hay servicio de correo ni despliegue configurado. Consulta [el inventario editorial](docs/contenido.md) para saber qué información institucional requiere validación.
 

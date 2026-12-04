@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom"
 
+import type { Role } from "@/api/types"
 import { buttonVariants } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 
-export function ServicesPage() {
+export function ServicesPage({ role }: { role: Role | undefined }) {
+  const accessLabel = role === "admin" ? "Ir a administración" : role ? "Ir a mi agenda" : "Iniciar sesión"
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8 px-4 py-8 sm:space-y-10 sm:px-6 sm:py-12 lg:px-8">
       <header className="space-y-3">
@@ -25,7 +27,7 @@ export function ServicesPage() {
                 <h3 className="text-lg font-semibold">Solicitar una cita</h3>
                 <p className="leading-relaxed text-muted-foreground">
                   Si tienes una cuenta habilitada y un profesional asignado,
-                  puedes solicitar una cita en la agenda según la disponibilidad.
+                  puedes proponer una fecha y hora en la agenda. Tu profesional confirma la cita.
                 </p>
               </CardContent>
             </Card>
@@ -47,9 +49,9 @@ export function ServicesPage() {
             className={buttonVariants({
               className: "min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
             })}
-            to="/login"
+            to={role ? "/panel" : "/login"}
           >
-            Iniciar sesión
+            {accessLabel}
           </Link>
           <Link
             className="inline-flex min-h-11 items-center rounded-sm px-2 font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"

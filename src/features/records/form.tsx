@@ -29,9 +29,12 @@ export function RecordFields({
           step={1}
           readOnly={readOnly}
           aria-invalid={Boolean(errors.sessionCount)}
-          aria-describedby={errors.sessionCount ? `${countId}-error` : undefined}
+          aria-describedby={`${countId}-help${errors.sessionCount ? ` ${countId}-error` : ''}`}
           {...register('sessionCount', { valueAsNumber: true })}
         />
+        <p id={`${countId}-help`} className="text-sm text-muted-foreground">
+          Recuento del expediente. Cambiarlo no modifica las citas de la agenda.
+        </p>
         {errors.sessionCount && (
           <p id={`${countId}-error`} className="text-sm text-destructive">{errors.sessionCount.message}</p>
         )}

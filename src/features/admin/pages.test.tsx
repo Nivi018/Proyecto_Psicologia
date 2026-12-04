@@ -97,13 +97,17 @@ it("solo muestra el código de paciente hasta ocultarlo, sin conservarlo en TanS
     body: { email: "patient@example.test", controlNumber: "0001" },
   });
   expect(client.getMutationCache().getAll().map((mutation) => mutation.state.data)).toEqual([undefined]);
+  await user.click(screen.getByRole("button", { name: "Copiar código" }));
+  expect(await screen.findByText("Código copiado.")).toBeVisible();
+  expect(await navigator.clipboard.readText()).toBe("patient-secret");
   await user.click(screen.getByRole("button", { name: "Ocultar código de invitación" }));
   expect(screen.queryByText("patient-secret")).not.toBeInTheDocument();
 
   await user.type(screen.getByLabelText("Correo del profesional"), "staff@example.test");
   await user.click(screen.getByRole("button", { name: "Invitar profesional" }));
-  expect(await screen.findByText("Invitación de profesional entregada al canal privado.")).toBeVisible();
+  expect(await screen.findByText(/Invitación de profesional entregada al canal privado/)).toBeVisible();
   expect(screen.queryByText("staff-secret")).not.toBeInTheDocument();
+  expect(client.getMutationCache().getAll().map((mutation) => mutation.state.data)).toEqual([undefined, { expiresAt: date }]);
   expect(apiMock).toHaveBeenCalledWith("/admin/staff", { method: "POST", body: { email: "staff@example.test" } });
 });
 
@@ -159,11 +163,13 @@ it("crea desde las cuentas elegidas y confirma las revocaciones", async () => {
     return page(assignments);
   });
   const { user } = renderAdmin();
-  await user.click(await screen.findByRole("button", { name: "Elegir para asignación: José López" }));
-  await user.click(screen.getByRole("button", { name: "Elegir para asignación: Eva Cruz" }));
-  expect(screen.queryByRole("button", { name: "Revocar sesiones: Ana Cruz" })).not.toBeInTheDocument();
+  await user.click(await screen.findByRole("button", { name: /Elegir para asignación: José López/ }));
+  await user.click(screen.getByRole("button", { name: /Elegir para asignación: Eva Cruz/ }));
+  expect(screen.getByLabelText("ID de cuenta del paciente")).toHaveAccessibleDescription("José López (control 001)");
+  expect(screen.getByLabelText("ID de cuenta del profesional")).toHaveAccessibleDescription("Eva Cruz (eva@example.test)");
+  expect(screen.queryByRole("button", { name: /Revocar sesiones: Ana Cruz/ })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Crear asignación" }));
-  expect(await screen.findByText("Asignación creada.")).toBeVisible();
+  expect(await screen.findByText(/Asignación creada/)).toBeVisible();
   expect(apiMock).toHaveBeenCalledWith("/admin/assignments", {
     method: "POST",
     body: { patientId: patient.id, clinicianId: clinician.id },
@@ -171,17 +177,18 @@ it("crea desde las cuentas elegidas y confirma las revocaciones", async () => {
 
   await user.click(screen.getByRole("button", { name: /Revocar asignación:/ }));
   let dialog = screen.getByRole("alertdialog");
+  expect(dialog).toHaveAccessibleName(/José López \(control 001\).*Eva Cruz \(eva@example\.test\)/);
   expect(within(dialog).getByText(/Se cancelarán sus citas solicitadas o confirmadas/)).toBeVisible();
   await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
   expect(apiMock).not.toHaveBeenCalledWith("/admin/assignments/assignment-1/revoke", expect.anything());
   await user.click(screen.getByRole("button", { name: /Revocar asignación:/ }));
   dialog = screen.getByRole("alertdialog");
   await user.click(within(dialog).getByRole("button", { name: "Confirmar revocación" }));
-  expect(await screen.findByText("Asignación revocada.")).toBeVisible();
+  expect(await screen.findByText(/Asignación revocada/)).toBeVisible();
   expect(screen.queryByRole("button", { name: /Revocar asignación:/ })).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: "Revocar sesiones: Eva Cruz" }));
+  await user.click(screen.getByRole("button", { name: /Revocar sesiones: Eva Cruz/ }));
   await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Confirmar revocación" }));
   await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/admin/staff/clinician-1/sessions", { method: "DELETE" }));
-  expect(await screen.findByText("Sesiones del profesional revocadas.")).toBeVisible();
+  expect(await screen.findByText(/Sesiones del profesional revocadas/)).toBeVisible();
 });

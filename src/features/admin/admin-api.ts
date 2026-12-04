@@ -11,6 +11,16 @@ export type Account = {
   controlNumber: string | null;
 };
 
+export function accountLabel(account: Account) {
+  const identifier = account.controlNumber ? `control ${account.controlNumber}` : account.email;
+  return `${account.givenName} ${account.familyName} (${identifier})`;
+}
+
+export function assignmentPerson(directory: ReadonlyMap<string, Account>, id: string, role: "patient" | "clinician") {
+  const account = directory.get(id);
+  return account?.role === role ? accountLabel(account) : `ID de cuenta: ${id}`;
+}
+
 export type Assignment = {
   id: string;
   patientId: string;

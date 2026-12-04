@@ -1,14 +1,18 @@
 import { useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm, type UseFormRegisterReturn } from "react-hook-form";
+import { DateTime } from "luxon";
+import { useForm, useWatch, type UseFormRegisterReturn } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { Appointment, AppointmentChange, ClinicianAssignment } from "./api";
-import { localInputToUtc, toLocalInput } from "./dates";
-import { assignmentName, titles } from "./labels";
+import type { Appointment, AppointmentChange, Assignment, ClinicianAssignment } from "./api";
+import { AppointmentSummary } from "./appointment-summary";
+import { agendaDateTime, localInputToUtc, toLocalInput } from "./dates";
+import { appointmentTitle, assignmentName, titles } from "./labels";
+
+const requestDurationMinutes = 60;
 
 export type Editor =
   | { type: "request"; date?: string }
@@ -22,11 +26,6 @@ const headings = {
   confirm: "Confirmar cita",
   cancel: "Cancelar cita",
 };
-
-const sessionNumber = z.number({ error: "Ingresa un número de sesión." })
-  .int("Ingresa un número entero.")
-  .min(1, "El número de sesión debe ser mayor que cero.")
-  .max(2_147_483_647, "El número de sesión es demasiado grande.");
 
 const localTime = z.string().transform((value, ctx) => {
   const iso = localInputToUtc(value);
@@ -42,14 +41,13 @@ function endsAfterStart({ startsAt, endsAt }: z.output<typeof slot>) {
 }
 const orderError = { path: ["endsAt"], message: "El fin debe ser posterior al inicio." };
 const rescheduleSchema = slot.refine(endsAfterStart, orderError);
-const requestSchema = slot.extend({
+const requestSchema = z.object({
   clinicianId: z.string().min(1, "Elige un profesional asignado."),
   modality: z.enum(["inPerson", "online"]),
-  sessionNumber,
-}).refine(endsAfterStart, orderError);
+  startsAt: localTime.refine((startsAt) => Date.parse(startsAt) > Date.now(), "Elige una fecha y hora futuras."),
+});
 const editSchema = z.object({
   titleChoice: z.enum(["keep", "general", "inPerson", "online"]),
-  sessionNumber,
 });
 
 export function AgendaSelect(props: Omit<ComponentProps<"select">, "className">) {
@@ -98,28 +96,41 @@ type FormProps = {
   disabled: boolean;
 };
 
+function suggestedStart(date: string | undefined) {
+  if (!date) return "";
+  const now = Date.now();
+  const suggested = `${date}T09:00`;
+  const utc = localInputToUtc(suggested);
+  if (utc && Date.parse(utc) > now) return suggested;
+
+  const nextMinute = new Date(Math.floor(now / 60_000) * 60_000 + 60_000);
+  const nextLocal = agendaDateTime(nextMinute.toISOString());
+  return nextLocal.toISODate() === date ? nextLocal.toFormat("yyyy-MM-dd'T'HH:mm") : "";
+}
+
 function RequestForm({ clinicians, date, submit, disabled }: FormProps & {
   clinicians: ClinicianAssignment[];
   date: string | undefined;
 }) {
-  const { register, handleSubmit, setError, formState: { errors } } = useForm<
+  const { control, register, handleSubmit, setError, formState: { errors } } = useForm<
     z.input<typeof requestSchema>, unknown, z.output<typeof requestSchema>
   >({
     resolver: zodResolver(requestSchema),
     defaultValues: {
       clinicianId: clinicians.length === 1 ? clinicians[0]?.clinicianId ?? "" : "",
       modality: "inPerson",
-      sessionNumber: 1,
-      startsAt: date ? `${date}T09:00` : "",
-      endsAt: date ? `${date}T10:00` : "",
+      startsAt: suggestedStart(date),
     },
   });
-  const onSubmit = handleSubmit(async ({ clinicianId, modality, ...details }) => {
+  const start = useWatch({ control, name: "startsAt" });
+  const startUtc = localInputToUtc(start ?? "");
+  const estimatedEnd = startUtc ? agendaDateTime(startUtc).plus({ minutes: requestDurationMinutes }) : null;
+  const onSubmit = handleSubmit(async ({ clinicianId, modality, startsAt }) => {
     if (!clinicians.some((assignment) => assignment.clinicianId === clinicianId)) {
       setError("clinicianId", { message: "Elige un profesional con asignación vigente." }, { shouldFocus: true });
       return;
     }
-    await submit({ type: "request", body: { clinicianId, title: titles[modality], ...details } });
+    await submit({ type: "request", body: { clinicianId, title: titles[modality], startsAt } });
   });
 
   return (
@@ -135,7 +146,14 @@ function RequestForm({ clinicians, date, submit, disabled }: FormProps & {
             </AgendaSelect>
           )}
         </AgendaField>
-        <SlotFields start={register("startsAt")} end={register("endsAt")} startError={errors.startsAt?.message} endError={errors.endsAt?.message} />
+        <AgendaField label="Fecha y hora de inicio" error={errors.startsAt?.message}>
+          {(props) => <Input {...props} {...register("startsAt")} type="datetime-local" required />}
+        </AgendaField>
+        {estimatedEnd && (
+          <p className="text-sm text-muted-foreground">
+            Fin estimado: <time dateTime={estimatedEnd.toUTC().toISO() ?? undefined}>{estimatedEnd.toLocaleString(DateTime.DATETIME_MED)}</time>
+          </p>
+        )}
         <AgendaField label="Modalidad" error={errors.modality?.message}>
           {(props) => (
             <AgendaSelect {...props} {...register("modality")}>
@@ -143,9 +161,6 @@ function RequestForm({ clinicians, date, submit, disabled }: FormProps & {
               <option value="online">En línea</option>
             </AgendaSelect>
           )}
-        </AgendaField>
-        <AgendaField label="Número de sesión" error={errors.sessionNumber?.message}>
-          {(props) => <Input {...props} {...register("sessionNumber", { valueAsNumber: true })} type="number" min="1" required />}
         </AgendaField>
         <Button type="submit" disabled={clinicians.length === 0}>Enviar solicitud</Button>
       </fieldset>
@@ -173,17 +188,14 @@ function RescheduleForm({ appointment, submit, disabled }: FormProps & { appoint
 function EditForm({ appointment, submit, disabled }: FormProps & { appointment: Appointment }) {
   const { register, handleSubmit, setError, formState: { errors } } = useForm<z.infer<typeof editSchema>>({
     resolver: zodResolver(editSchema),
-    defaultValues: { titleChoice: "keep", sessionNumber: appointment.sessionNumber },
+    defaultValues: { titleChoice: "keep" },
   });
-  const onSubmit = handleSubmit(async ({ titleChoice, sessionNumber }) => {
-    const body: { title?: string; sessionNumber?: number } = {};
-    if (titleChoice !== "keep" && titles[titleChoice] !== appointment.title) body.title = titles[titleChoice];
-    if (sessionNumber !== appointment.sessionNumber) body.sessionNumber = sessionNumber;
-    if (Object.keys(body).length === 0) {
-      setError("root", { message: "Cambia el título o el número de sesión." });
+  const onSubmit = handleSubmit(async ({ titleChoice }) => {
+    if (titleChoice === "keep" || titles[titleChoice] === appointment.title) {
+      setError("root", { message: "Elige un título distinto para guardar los cambios." });
       return;
     }
-    await submit({ type: "edit", id: appointment.id, body });
+    await submit({ type: "edit", id: appointment.id, body: { title: titles[titleChoice] } });
   });
 
   return (
@@ -198,9 +210,6 @@ function EditForm({ appointment, submit, disabled }: FormProps & { appointment: 
               <option value="online">{titles.online}</option>
             </AgendaSelect>
           )}
-        </AgendaField>
-        <AgendaField label="Número de sesión" error={errors.sessionNumber?.message}>
-          {(props) => <Input {...props} {...register("sessionNumber", { valueAsNumber: true })} type="number" min="1" required />}
         </AgendaField>
         {errors.root?.message && <p role="alert" className="text-sm text-destructive">{errors.root.message}</p>}
         <Button type="submit">Guardar cambios</Button>
@@ -235,8 +244,8 @@ export function AppointmentRequestDialog({ date, clinicians, submit, pending, er
         <DialogHeader>
           <DialogTitle>{headings.request}</DialogTitle>
           <DialogDescription>
-            {date && "La fecha ya está seleccionada y puedes cambiar las horas sugeridas. "}
-            La disponibilidad se comprueba al enviar la solicitud.
+            Elige el inicio en horario de Ciudad de México. La cita dura {requestDurationMinutes} minutos.
+            La disponibilidad se comprueba al enviar la solicitud y el número de sesión se asigna al confirmar.
           </DialogDescription>
         </DialogHeader>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -248,8 +257,9 @@ export function AppointmentRequestDialog({ date, clinicians, submit, pending, er
   );
 }
 
-export function AppointmentEditor({ editor, submit, pending, error, close }: EditorProps & {
+export function AppointmentEditor({ editor, assignment, submit, pending, error, close }: EditorProps & {
   editor: Exclude<Editor, { type: "request" }>;
+  assignment: Assignment | undefined;
 }) {
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -258,13 +268,21 @@ export function AppointmentEditor({ editor, submit, pending, error, close }: Edi
   return (
     <section aria-labelledby={headingId} className="grid max-w-lg gap-3 rounded-lg border p-4">
       <h2 ref={headingRef} tabIndex={-1} id={headingId} className="text-xl font-semibold">{headings[editor.type]}</h2>
+      <div className="grid gap-1">
+        <p className="font-semibold">{appointmentTitle(editor.appointment)}</p>
+        <AppointmentSummary appointment={editor.appointment} role="clinician" assignment={assignment} />
+      </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {pending && <p role="status" className="text-sm">Guardando…</p>}
       {editor.type === "reschedule" && <RescheduleForm appointment={editor.appointment} submit={submit} disabled={pending} />}
       {editor.type === "edit" && <EditForm appointment={editor.appointment} submit={submit} disabled={pending} />}
       {(editor.type === "cancel" || editor.type === "confirm") && (
         <>
-          <p>{editor.type === "cancel" ? "La cita quedará cancelada y seguirá visible en el historial." : "La solicitud quedará confirmada con su horario actual."}</p>
+          <p>{editor.type === "cancel"
+            ? "La cita quedará cancelada y seguirá visible en el historial."
+            : "La solicitud quedará confirmada con su horario actual."}
+            {editor.type === "confirm" && editor.appointment.sessionNumber === null && " Se asignará el número de sesión al confirmar."}
+          </p>
           <Button
             type="button"
             variant={editor.type === "cancel" ? "destructive" : "default"}

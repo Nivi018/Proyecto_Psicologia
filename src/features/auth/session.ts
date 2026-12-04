@@ -6,6 +6,7 @@ import { identity } from '@/api/identity'
 import type { Profile } from '@/api/types'
 
 export const sessionQueryKey = ['session'] as const
+export const signedOutNoticeKey = ['signed-out-notice'] as const
 
 function clearPrivateCache(client: QueryClient) {
   client.removeQueries({
@@ -22,6 +23,8 @@ export function resetSession(client: QueryClient) {
 export async function setSignedOut(client: QueryClient) {
   await client.cancelQueries({ queryKey: sessionQueryKey, exact: true })
   clearPrivateCache(client)
+  // La guarda puede llevar al login antes que la acción que cerró la sesión.
+  client.setQueryData(signedOutNoticeKey, true)
   client.setQueryData(sessionQueryKey, null)
 }
 
@@ -38,7 +41,7 @@ function sessionOptions(client: QueryClient) {
         profile = null
       }
       signal.throwIfAborted()
-      if ((profile === null && previous !== null) || (previous && profile?.id !== previous.id)) {
+      if ((profile === null && previous !== null) || (previous && (profile?.id !== previous.id || profile?.role !== previous.role))) {
         clearPrivateCache(client)
       }
       return profile
@@ -62,7 +65,8 @@ export function useLogout() {
   return useMutation({
     mutationFn: async () => {
       try {
-        await identity.signOut()
+        const result = await identity.signOut()
+        if (result.success !== true) throw new ApiError(502, 'INVALID_RESPONSE')
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 401) throw error
       }

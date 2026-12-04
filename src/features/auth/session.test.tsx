@@ -84,6 +84,16 @@ describe('caché de sesión', () => {
     expect(client.getQueryData(privateKey)).toBeUndefined()
   })
 
+  it('purga la caché al cambiar el rol de la misma cuenta', async () => {
+    const updated = { ...profile, role: 'clinician' } as const
+    vi.spyOn(identity, 'profile').mockResolvedValue(updated)
+    const { client, wrapper } = setup()
+    const { result } = renderHook(useSession, { wrapper })
+
+    await waitFor(() => expect(result.current.data).toEqual(updated))
+    expect(client.getQueryData(privateKey)).toBeUndefined()
+  })
+
   it('purga la caché privada incluso si la sesión ya había caducado al cerrar', async () => {
     vi.spyOn(identity, 'signOut').mockRejectedValue(new ApiError(401))
     const { client, wrapper } = setup()
@@ -94,5 +104,17 @@ describe('caché de sesión', () => {
     })
     expect(client.getQueryData(sessionQueryKey)).toBeNull()
     expect(client.getQueryData(privateKey)).toBeUndefined()
+  })
+
+  it('conserva la sesión si el servidor devuelve un cierre sin confirmar', async () => {
+    vi.spyOn(identity, 'signOut').mockResolvedValue({ success: false })
+    const { client, wrapper } = setup()
+    const { result } = renderHook(useLogout, { wrapper })
+
+    await act(async () => {
+      await expect(result.current.mutateAsync()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
+    })
+    expect(client.getQueryData(sessionQueryKey)).toEqual(profile)
+    expect(client.getQueryData(privateKey)).toEqual(['cached'])
   })
 })

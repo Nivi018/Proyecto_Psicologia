@@ -3,18 +3,18 @@ import { api } from "@/api/client";
 export type AgendaRole = "patient" | "clinician";
 export type AppointmentStatus = "requested" | "confirmed" | "cancelled";
 export type TimeSlot = { startsAt: string; endsAt: string };
-type Details = { title: string; sessionNumber: number };
-
-export type Appointment = TimeSlot & Details & {
+export type Appointment = TimeSlot & {
   id: string;
   patientId: string;
   clinicianId: string;
+  title: string;
+  sessionNumber: number | null;
   status: AppointmentStatus;
   createdAt: string;
   updatedAt: string;
 };
 
-type AppointmentPage = {
+export type AppointmentPage = {
   items: Appointment[];
   limit: number;
   offset: number;
@@ -27,21 +27,32 @@ type PatientAssignment = AssignmentDetails & { patientId: string; controlNumber:
 export type Assignment = ClinicianAssignment | PatientAssignment;
 
 export type AppointmentChange =
-  | { type: "request"; body: Details & TimeSlot & { clinicianId: string } }
-  | { type: "edit"; id: string; body: Partial<Details> }
+  | { type: "request"; body: { clinicianId: string; title: string; startsAt: string } }
+  | { type: "edit"; id: string; body: { title: string } }
   | { type: "reschedule"; id: string; body: TimeSlot }
   | { type: "confirm" | "cancel"; id: string };
 
 export const appointmentKey = ["agenda", "appointments"] as const;
 export const assignmentKey = ["agenda", "assignments"] as const;
 
+export type AppointmentFilters = {
+  status: AppointmentStatus | "";
+  patientId: string;
+  clinicianId?: string;
+  rangeStart?: string;
+  rangeEnd?: string;
+};
+
 export function getAppointments(
-  { offset, status, patientId }: { offset: number; status: AppointmentStatus | ""; patientId: string },
+  { offset, status, patientId, clinicianId, rangeStart, rangeEnd }: AppointmentFilters & { offset: number },
   signal: AbortSignal,
 ) {
   const params = new URLSearchParams({ limit: "20", offset: String(offset) });
   if (status) params.set("status", status);
   if (patientId) params.set("patientId", patientId);
+  if (clinicianId) params.set("clinicianId", clinicianId);
+  if (rangeStart) params.set("rangeStart", rangeStart);
+  if (rangeEnd) params.set("rangeEnd", rangeEnd);
   return api<AppointmentPage>(`/appointments?${params}`, { signal });
 }
 
@@ -66,7 +77,12 @@ export function saveAppointment(change: AppointmentChange) {
 export function agendaError(error: unknown) {
   if (typeof error === "object" && error !== null) {
     const { status, code } = error as { status?: number; code?: string };
-    if (code === "ASSIGNMENT_REQUIRED") return "La asignación ya no está vigente. Consulta las asignaciones actualizadas.";
+    if (code === "ASSIGNMENT_REQUIRED") return "La asignación ya no está vigente. Si necesitas ayuda, acude al Departamento de Psicología.";
+    if (code === "APPOINTMENT_START_NOT_FUTURE") return "La hora elegida ya pasó. Elige una fecha y hora futuras.";
+    if (code === "SESSION_NUMBER_EXHAUSTED") return "No se puede asignar otro número de sesión a este paciente.";
+    if (code === "REQUEST_TIMEOUT") return "El servidor tardó en responder. Actualiza la agenda para comprobar el resultado.";
+    if (code === "NETWORK_ERROR") return "No se pudo conectar. Comprueba tu conexión y actualiza la agenda.";
+    if (status === 429) return "Se hicieron demasiados intentos. Espera un momento antes de volver a intentarlo.";
     if (status === 409) {
       if (code === "APPOINTMENT_OVERLAP") return "El horario se solapa con otra cita activa. Elige otro horario.";
       if (code === "INVALID_APPOINTMENT_STATE") return "La cita cambió de estado y esta acción ya no está disponible.";

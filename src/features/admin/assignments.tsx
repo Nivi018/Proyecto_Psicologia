@@ -1,20 +1,24 @@
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useForm, type UseFormReturn } from "react-hook-form";
+import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 
 import { api, ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 
-import { adminError, type Assignment, assignmentsKey, formatAdminDate, pageSize, useAdminList } from "./admin-api";
+import {
+  adminError, assignmentPerson, type Account, type Assignment, assignmentsKey, formatAdminDate, pageSize, useAdminList,
+} from "./admin-api";
 import { AdminBanner, AdminField, AdminPagination, ConfirmRevocation, ListError } from "./admin-ui";
 import { assignmentFiltersSchema, type CreateAssignmentValues } from "./assignment-form";
 
 const emptyFilters: z.infer<typeof assignmentFiltersSchema> = { patientId: "", clinicianId: "", includeRevoked: false };
+type Directory = ReadonlyMap<string, Account>;
 
-function CreateAssignment({ form }: { form: UseFormReturn<CreateAssignmentValues> }) {
+function CreateAssignment({ form, directory }: { form: UseFormReturn<CreateAssignmentValues>; directory: Directory }) {
   const queryClient = useQueryClient();
+  const [patientId, clinicianId] = useWatch({ control: form.control, name: ["patientId", "clinicianId"] });
   const create = useMutation({
     mutationFn: async (body: CreateAssignmentValues) => {
       await api("/admin/assignments", { method: "POST", body });
@@ -34,15 +38,32 @@ function CreateAssignment({ form }: { form: UseFormReturn<CreateAssignmentValues
     <div className="grid gap-3 rounded-lg border p-4" id="crear-asignacion" tabIndex={-1}>
       <h3 className="font-semibold">Crear asignación</h3>
       <p className="text-sm text-muted-foreground">
-        Elige las cuentas en Pacientes y Personal o introduce aquí sus ID de cuenta. La asignación habilita el acceso clínico del profesional para ese paciente.
+        Elige las cuentas en <a className="underline" href="#patients-heading">Pacientes</a> y{" "}
+        <a className="underline" href="#staff-heading">Personal</a> o introduce sus ID de cuenta. Verifica a ambas personas antes de asignarlas: el profesional recibirá acceso clínico al paciente.
       </p>
       <form className="grid gap-3" noValidate onSubmit={form.handleSubmit((values) => create.mutate(values))}>
         <fieldset disabled={create.isPending} className="grid gap-3 sm:grid-cols-2">
-          <AdminField id="assign-patient" label="ID de cuenta del paciente" registration={form.register("patientId")} error={errors.patientId?.message} />
-          <AdminField id="assign-clinician" label="ID de cuenta del profesional" registration={form.register("clinicianId")} error={errors.clinicianId?.message} />
+          <AdminField
+            id="assign-patient"
+            label="ID de cuenta del paciente"
+            registration={form.register("patientId")}
+            description={patientId.trim() ? assignmentPerson(directory, patientId.trim(), "patient") : undefined}
+            error={errors.patientId?.message}
+          />
+          <AdminField
+            id="assign-clinician"
+            label="ID de cuenta del profesional"
+            registration={form.register("clinicianId")}
+            description={clinicianId.trim() ? assignmentPerson(directory, clinicianId.trim(), "clinician") : undefined}
+            error={errors.clinicianId?.message}
+          />
           <Button type="submit" className="justify-self-start">{create.isPending ? "Creando asignación…" : "Crear asignación"}</Button>
         </fieldset>
-        {create.isSuccess && <AdminBanner>Asignación creada.</AdminBanner>}
+        {create.isSuccess && (
+          <AdminBanner>
+            Asignación creada. El paciente ya puede solicitar citas con este profesional. Puedes revisar la asignación en la lista.
+          </AdminBanner>
+        )}
         {create.isError && (
           <AdminBanner error>
             {adminError(create.error, {
@@ -56,7 +77,7 @@ function CreateAssignment({ form }: { form: UseFormReturn<CreateAssignmentValues
   );
 }
 
-function AssignmentList() {
+function AssignmentList({ directory }: { directory: Directory }) {
   const [offset, setOffset] = useState(0);
   const [filters, setFilters] = useState(emptyFilters);
   const form = useForm({ resolver: zodResolver(assignmentFiltersSchema), defaultValues: emptyFilters });
@@ -89,6 +110,9 @@ function AssignmentList() {
   return (
     <div className="grid gap-3">
       <h3 className="font-semibold">Consultar asignaciones</h3>
+      <p className="text-sm text-muted-foreground">
+        Si solo ves un ID, búscalo en Pacientes o Personal. El nombre aparecerá aquí al consultar la página de la cuenta.
+      </p>
       <form noValidate className="grid gap-3" onSubmit={form.handleSubmit(applyFilters)}>
         <div className="grid gap-3 sm:grid-cols-2">
           <AdminField id="filter-patient" label="Filtrar por ID de paciente" required={false} registration={form.register("patientId")} error={errors.patientId?.message} />
@@ -109,37 +133,43 @@ function AssignmentList() {
         </div>
       </form>
       {revoke.isPending && <AdminBanner>Revocando la asignación…</AdminBanner>}
-      {revoke.isSuccess && <AdminBanner>Asignación revocada.</AdminBanner>}
+      {revoke.isSuccess && (
+        <AdminBanner>Asignación revocada. Las citas que se cancelaron siguen en el historial de sus participantes.</AdminBanner>
+      )}
       {revoke.isError && <AdminBanner error>{adminError(revoke.error, { 404: "No se encontró una asignación vigente." })}</AdminBanner>}
       {assignments.isError ? (
         <ListError error={assignments.error} retry={() => { void assignments.refetch(); }} />
       ) : assignments.data ? (
         assignments.data.items.length ? (
           <ul className="divide-y rounded-md border">
-            {assignments.data.items.map((assignment) => (
-              <li key={assignment.id} className="grid gap-2 p-3">
-                <p className="font-medium">{assignment.revokedAt ? "Revocada" : "Vigente"}</p>
-                <dl className="grid gap-1 text-sm">
-                  <div><dt className="inline font-medium">Paciente: </dt><dd className="inline break-all">{assignment.patientId}</dd></div>
-                  <div><dt className="inline font-medium">Profesional: </dt><dd className="inline break-all">{assignment.clinicianId}</dd></div>
-                  <div><dt className="inline font-medium">Asignada: </dt><dd className="inline"><time dateTime={assignment.assignedAt}>{formatAdminDate(assignment.assignedAt)}</time></dd></div>
-                  {assignment.revokedAt && (
-                    <div><dt className="inline font-medium">Revocada: </dt><dd className="inline"><time dateTime={assignment.revokedAt}>{formatAdminDate(assignment.revokedAt)}</time></dd></div>
+            {assignments.data.items.map((assignment) => {
+              const patient = assignmentPerson(directory, assignment.patientId, "patient");
+              const professional = assignmentPerson(directory, assignment.clinicianId, "clinician");
+              return (
+                <li key={assignment.id} className="grid gap-2 p-3">
+                  <p className="font-medium">{assignment.revokedAt ? "Revocada" : "Vigente"}</p>
+                  <dl className="grid gap-1 text-sm">
+                    <div><dt className="inline font-medium">Paciente: </dt><dd className="inline wrap-anywhere">{patient}</dd></div>
+                    <div><dt className="inline font-medium">Profesional: </dt><dd className="inline wrap-anywhere">{professional}</dd></div>
+                    <div><dt className="inline font-medium">Asignada: </dt><dd className="inline"><time dateTime={assignment.assignedAt}>{formatAdminDate(assignment.assignedAt)}</time></dd></div>
+                    {assignment.revokedAt && (
+                      <div><dt className="inline font-medium">Revocada: </dt><dd className="inline"><time dateTime={assignment.revokedAt}>{formatAdminDate(assignment.revokedAt)}</time></dd></div>
+                    )}
+                  </dl>
+                  {!assignment.revokedAt && (
+                    <div>
+                      <ConfirmRevocation
+                        label="Revocar asignación"
+                        subject={`paciente ${patient} y profesional ${professional}`}
+                        description="El profesional perderá de inmediato el acceso clínico a este paciente. Se cancelarán sus citas solicitadas o confirmadas que aún no hayan terminado."
+                        pending={revoke.isPending}
+                        onConfirm={() => revoke.mutate(assignment.id)}
+                      />
+                    </div>
                   )}
-                </dl>
-                {!assignment.revokedAt && (
-                  <div>
-                    <ConfirmRevocation
-                      label="Revocar asignación"
-                      subject={`paciente ${assignment.patientId} y profesional ${assignment.clinicianId}`}
-                      description="El profesional perderá de inmediato el acceso clínico a este paciente. Se cancelarán sus citas solicitadas o confirmadas que aún no hayan terminado."
-                      pending={revoke.isPending}
-                      onConfirm={() => revoke.mutate(assignment.id)}
-                    />
-                  </div>
-                )}
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         ) : <p role="status" className="text-sm text-muted-foreground">No hay asignaciones en esta página con los filtros aplicados.</p>
       ) : <p role="status">Cargando asignaciones…</p>}
@@ -154,12 +184,12 @@ function AssignmentList() {
   );
 }
 
-export function Assignments({ form }: { form: UseFormReturn<CreateAssignmentValues> }) {
+export function Assignments({ form, directory }: { form: UseFormReturn<CreateAssignmentValues>; directory: Directory }) {
   return (
     <section aria-labelledby="admin-assignments-heading" className="grid gap-4">
       <h2 id="admin-assignments-heading" className="text-xl font-semibold">Asignaciones clínicas</h2>
-      <CreateAssignment form={form} />
-      <AssignmentList />
+      <CreateAssignment form={form} directory={directory} />
+      <AssignmentList directory={directory} />
     </section>
   );
 }
