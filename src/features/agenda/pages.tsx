@@ -6,7 +6,7 @@ import {
   agendaError, appointmentKey, assignmentKey, getAppointments, getAssignments, saveAppointment,
   type AgendaRole, type Appointment, type AppointmentChange, type AppointmentStatus, type Assignment,
 } from "./api";
-import { AgendaField, AgendaSelect, AppointmentEditor, type Editor } from "./appointment-form";
+import { AgendaField, AgendaSelect, AppointmentEditor, AppointmentRequestDialog, type Editor } from "./appointment-form";
 import type { CalendarRange, CalendarView } from "./calendar";
 import { agendaDateTime, overlapsRange } from "./dates";
 import { assignmentName, statusLabels, visibleTitle } from "./labels";
@@ -106,7 +106,7 @@ function Agenda({ role }: { role: AgendaRole }) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [success, setSuccess] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
-  const trigger = useRef<HTMLButtonElement | null>(null);
+  const trigger = useRef<HTMLElement | null>(null);
   const queryClient = useQueryClient();
 
   useEffect(() => {
@@ -122,6 +122,7 @@ function Agenda({ role }: { role: AgendaRole }) {
   const byCounterpart = new Map(activeAssignments.map((assignment) => [counterpartId(assignment), assignment]));
   const selectedCounterpart = byCounterpart.has(counterpart) ? counterpart : "";
   const clinicians = activeAssignments.filter((assignment) => "clinicianId" in assignment);
+  const canRequest = role === "patient" && clinicians.length > 0;
   const patientId = role === "clinician" ? selectedCounterpart : "";
 
   const appointments = useInfiniteQuery({
@@ -149,8 +150,8 @@ function Agenda({ role }: { role: AgendaRole }) {
     },
   });
 
-  function openEditor(event: MouseEvent<HTMLButtonElement>, next: Editor) {
-    trigger.current = event.currentTarget;
+  function openEditor(next: Editor, source: HTMLElement | null) {
+    trigger.current = source;
     mutation.reset();
     setSuccess("");
     setEditor(next);
@@ -159,11 +160,13 @@ function Agenda({ role }: { role: AgendaRole }) {
   function closeEditor() {
     setEditor(null);
     mutation.reset();
-    requestAnimationFrame(() => {
-      const previous = trigger.current;
-      if (previous?.isConnected && !previous.disabled) previous.focus();
-      else heading.current?.focus();
-    });
+    if (editor?.type !== "request") requestAnimationFrame(restoreFocus);
+  }
+
+  function restoreFocus() {
+    const previous = trigger.current;
+    if (previous?.isConnected && !previous.matches(":disabled")) previous.focus();
+    else heading.current?.focus();
   }
 
   async function submit(change: AppointmentChange) {
@@ -191,6 +194,12 @@ function Agenda({ role }: { role: AgendaRole }) {
   const listLabel = view === "list"
     ? includePast ? "Citas" : "Próximas citas"
     : "Citas del periodo visible";
+  const editorProps = {
+    submit,
+    pending: mutation.isPending,
+    error: mutation.isError ? agendaError(mutation.error) : null,
+    close: closeEditor,
+  };
 
   return (
     <section className="mx-auto grid w-full min-w-0 max-w-6xl gap-5 px-4 py-6">
@@ -206,8 +215,8 @@ function Agenda({ role }: { role: AgendaRole }) {
           >
             Actualizar agenda
           </Button>
-          {role === "patient" && clinicians.length > 0 && (
-            <Button type="button" disabled={editor !== null} onClick={(event) => openEditor(event, { type: "request" })}>
+          {canRequest && (
+            <Button type="button" aria-haspopup="dialog" onClick={(event) => openEditor({ type: "request" }, event.currentTarget)}>
               Solicitar cita
             </Button>
           )}
@@ -220,15 +229,15 @@ function Agenda({ role }: { role: AgendaRole }) {
       </header>
 
       <p role="status" className="text-sm empty:hidden">{success}</p>
-      {editor && (
-        <AppointmentEditor
-          editor={editor}
+      {editor?.type === "request" ? (
+        <AppointmentRequestDialog
+          {...editorProps}
+          date={editor.date}
           clinicians={clinicians}
-          submit={submit}
-          pending={mutation.isPending}
-          error={mutation.isError ? agendaError(mutation.error) : null}
-          close={closeEditor}
+          restoreFocus={restoreFocus}
         />
+      ) : editor && (
+        <AppointmentEditor {...editorProps} editor={editor} />
       )}
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -285,6 +294,9 @@ function Agenda({ role }: { role: AgendaRole }) {
             onRangeChange={(next) => setRange((previous) => (
               previous?.start === next.start && previous.end === next.end && previous.date === next.date ? previous : next
             ))}
+            onRequestDate={canRequest && view === "dayGridMonth"
+              ? (date, source) => openEditor({ type: "request", date }, source)
+              : undefined}
             onAppointment={(id) => {
               const row = document.getElementById(`agenda-appointment-${id}`);
               row?.focus({ preventScroll: true });
@@ -305,7 +317,7 @@ function Agenda({ role }: { role: AgendaRole }) {
                   role={role}
                   assignment={byCounterpart.get(role === "patient" ? appointment.clinicianId : appointment.patientId)}
                   editorOpen={editor !== null}
-                  onManage={openEditor}
+                  onManage={(event, next) => openEditor(next, event.currentTarget)}
                 />
               ))}
             </ul>

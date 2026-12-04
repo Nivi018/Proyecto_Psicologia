@@ -3,6 +3,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Appointment, AppointmentChange, ClinicianAssignment } from "./api";
@@ -10,7 +11,7 @@ import { localInputToUtc, toLocalInput } from "./dates";
 import { assignmentName, titles } from "./labels";
 
 export type Editor =
-  | { type: "request" }
+  | { type: "request"; date?: string }
   | { type: "edit" | "reschedule"; appointment: Appointment }
   | { type: "confirm" | "cancel"; appointment: Appointment };
 
@@ -97,12 +98,21 @@ type FormProps = {
   disabled: boolean;
 };
 
-function RequestForm({ clinicians, submit, disabled }: FormProps & { clinicians: ClinicianAssignment[] }) {
+function RequestForm({ clinicians, date, submit, disabled }: FormProps & {
+  clinicians: ClinicianAssignment[];
+  date: string | undefined;
+}) {
   const { register, handleSubmit, setError, formState: { errors } } = useForm<
     z.input<typeof requestSchema>, unknown, z.output<typeof requestSchema>
   >({
     resolver: zodResolver(requestSchema),
-    defaultValues: { clinicianId: clinicians.length === 1 ? clinicians[0]?.clinicianId ?? "" : "", modality: "inPerson", sessionNumber: 1 },
+    defaultValues: {
+      clinicianId: clinicians.length === 1 ? clinicians[0]?.clinicianId ?? "" : "",
+      modality: "inPerson",
+      sessionNumber: 1,
+      startsAt: date ? `${date}T09:00` : "",
+      endsAt: date ? `${date}T10:00` : "",
+    },
   });
   const onSubmit = handleSubmit(async ({ clinicianId, modality, ...details }) => {
     if (!clinicians.some((assignment) => assignment.clinicianId === clinicianId)) {
@@ -115,7 +125,6 @@ function RequestForm({ clinicians, submit, disabled }: FormProps & { clinicians:
   return (
     <form onSubmit={onSubmit} noValidate>
       <fieldset disabled={disabled} className="grid gap-3">
-        <p className="text-sm text-muted-foreground">La disponibilidad se comprueba al enviar la solicitud.</p>
         <AgendaField label="Profesional" error={errors.clinicianId?.message}>
           {(props) => (
             <AgendaSelect {...props} {...register("clinicianId")} required>
@@ -200,13 +209,47 @@ function EditForm({ appointment, submit, disabled }: FormProps & { appointment: 
   );
 }
 
-export function AppointmentEditor({ editor, clinicians, submit, pending, error, close }: {
-  editor: Editor;
-  clinicians: ClinicianAssignment[];
+type EditorProps = {
   submit: FormProps["submit"];
   pending: boolean;
   error: string | null;
   close: () => void;
+};
+
+export function AppointmentRequestDialog({ date, clinicians, submit, pending, error, close, restoreFocus }: EditorProps & {
+  date: string | undefined;
+  clinicians: ClinicianAssignment[];
+  restoreFocus: () => void;
+}) {
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !pending) close(); }}>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+        showCloseButton={false}
+        onInteractOutside={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          restoreFocus();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>{headings.request}</DialogTitle>
+          <DialogDescription>
+            {date && "La fecha ya está seleccionada y puedes cambiar las horas sugeridas. "}
+            La disponibilidad se comprueba al enviar la solicitud.
+          </DialogDescription>
+        </DialogHeader>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {pending && <p role="status" className="text-sm">Guardando…</p>}
+        <RequestForm clinicians={clinicians} date={date} submit={submit} disabled={pending} />
+        <Button type="button" variant="outline" disabled={pending} onClick={close}>Cerrar</Button>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function AppointmentEditor({ editor, submit, pending, error, close }: EditorProps & {
+  editor: Exclude<Editor, { type: "request" }>;
 }) {
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -217,7 +260,6 @@ export function AppointmentEditor({ editor, clinicians, submit, pending, error, 
       <h2 ref={headingRef} tabIndex={-1} id={headingId} className="text-xl font-semibold">{headings[editor.type]}</h2>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {pending && <p role="status" className="text-sm">Guardando…</p>}
-      {editor.type === "request" && <RequestForm clinicians={clinicians} submit={submit} disabled={pending} />}
       {editor.type === "reschedule" && <RescheduleForm appointment={editor.appointment} submit={submit} disabled={pending} />}
       {editor.type === "edit" && <EditForm appointment={editor.appointment} submit={submit} disabled={pending} />}
       {(editor.type === "cancel" || editor.type === "confirm") && (

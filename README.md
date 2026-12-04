@@ -32,7 +32,7 @@ Para comprobar la revocación, desde administración revoca una asignación con 
 
 El PDF contiene la versión consultada, los campos clínicos y datos mínimos de identificación. La descarga revalida el acceso contra la API. Una copia ya descargada queda en el equipo que la guardó.
 
-La agenda usa FullCalendar. El personal clínico empieza en la vista semanal y puede cambiar a día, mes o lista. Los pacientes empiezan en la lista de próximas citas y pueden abrir el mes o incluir citas pasadas. Todas las vistas muestran el horario de Ciudad de México. Para reprogramar se usa el formulario de la cita; los espacios en blanco del calendario no indican disponibilidad.
+La agenda usa FullCalendar. El personal clínico empieza en la vista semanal y puede cambiar a día, mes o lista. Los pacientes empiezan en la lista de próximas citas y pueden abrir el mes o incluir citas pasadas. Si tienen un profesional asignado, pueden abrir el formulario con **Solicitar cita** o seleccionar un día en el mes para precargar la fecha. Todas las vistas muestran el horario de Ciudad de México. Para reprogramar se usa el formulario de la cita; los espacios en blanco del calendario no indican disponibilidad.
 
 El formulario público de contacto es demostrativo: no envía, almacena ni comparte mensajes. Las bandejas de invitación y recuperación son locales; no hay servicio de correo ni despliegue configurado. Consulta [el inventario editorial](docs/contenido.md) para saber qué información institucional requiere validación.
 

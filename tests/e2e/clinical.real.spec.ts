@@ -56,7 +56,7 @@ test('tres roles: agenda propia, conflicto, expediente versionado y revocación'
     await page.goto('/agenda');
     await page.getByRole('button', { name: 'Lista', exact: true }).click();
     await page.getByRole('button', { name: 'Solicitar cita' }).click();
-    const requestForm = page.getByRole('region', { name: 'Solicitar cita' });
+    const requestForm = page.getByRole('dialog', { name: 'Solicitar cita' });
     const professionals = requestForm.getByLabel('Profesional', { exact: true });
     await expect(professionals.getByRole('option')).toHaveCount(2);
     await professionals.selectOption(clinician.id);
